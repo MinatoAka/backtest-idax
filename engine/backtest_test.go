@@ -5,7 +5,6 @@ import (
 	"math"
 	"testing"
 
-	"backtest-idax/domain"
 	chronoscalc "github.com/MinatoAka/chronos-calc"
 )
 
@@ -52,11 +51,31 @@ func TestEngine_DataTooShort(t *testing.T) {
 	}
 }
 
+func TestEngine_PositionSizing(t *testing.T) {
+	eng := NewBacktestEngine("test_idr", 100, 1000000)
+	eng.PositionSizePct = 0.25 // 25% dari modal
+
+	candles := generateTestCandles(100, "uptrend")
+	result, err := eng.RunWithCandles(candles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(result.Trades) > 0 && result.Trades[0].Side == "BUY" {
+		// Fee harus dihitung dari 25% modal, bukan 100%
+		expectedTradeCapital := 1000000 * 0.25
+		expectedFee := expectedTradeCapital * 0.01
+		if math.Abs(result.Trades[0].Fee-expectedFee) > 0.01 {
+			t.Errorf("fee BUY salah. Got: %.2f, Want: %.2f", result.Trades[0].Fee, expectedFee)
+		}
+	}
+}
+
 func TestEngine_TakeProfitTriggered(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.TakeProfitPct = 0.05 // TP 5%
+	eng.TakeProfitPct = 0.05
+	eng.PositionSizePct = 0.25
 
-	// Buat candle uptrend yang pasti trigger TP
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
@@ -76,16 +95,11 @@ func TestEngine_TakeProfitTriggered(t *testing.T) {
 		t.Skip("tidak ada trade BUY, skip test TP")
 	}
 
-	// Cari trade SELL berikutnya (bukan force close)
+	// Cari trade SELL berikutnya
 	for i := range result.Trades {
 		if result.Trades[i].Side == "SELL" && result.Trades[i].ID > buyTrade.ID {
 			sellTrade := &result.Trades[i]
-			// Harga sell harus >= entry * 1.05 (kecuali force close)
-			if sellTrade.Date == "" {
-				continue
-			}
 			expectedMinPrice := buyTrade.Price * 1.05
-			// Allow small tolerance untuk force close
 			if sellTrade.Price < expectedMinPrice*0.99 && sellTrade.Date[len(sellTrade.Date)-1] != ')' {
 				t.Errorf("SELL price %.2f harusnya >= TP price %.2f", sellTrade.Price, expectedMinPrice)
 			}
@@ -94,32 +108,10 @@ func TestEngine_TakeProfitTriggered(t *testing.T) {
 	}
 }
 
-func TestEngine_NoSellWithoutTP(t *testing.T) {
-	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.TakeProfitPct = 0.50 // TP 50% (sangat tinggi, tidak akan tercapai di uptrend biasa)
-
-	candles := generateTestCandles(100, "uptrend")
-	result, err := eng.RunWithCandles(candles)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	// Hitung trade SELL yang bukan force close
-	regularSells := 0
-	for _, trade := range result.Trades {
-		if trade.Side == "SELL" && trade.Date[len(trade.Date)-1] != ')' {
-			regularSells++
-		}
-	}
-
-	// Dengan TP 50%, kemungkinan besar tidak ada regular sell di uptrend biasa
-	// Test ini memastikan logika TP bekerja (tidak sell sembarangan)
-	t.Logf("Regular sells dengan TP 50%%: %d", regularSells)
-}
-
 func TestEngine_ForceCloseAtEnd(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
 	eng.TakeProfitPct = 0.50 // TP tinggi agar tidak tercapai
+	eng.PositionSizePct = 0.25
 
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
@@ -135,26 +127,36 @@ func TestEngine_ForceCloseAtEnd(t *testing.T) {
 	}
 }
 
-func TestEngine_FeeCalculation(t *testing.T) {
+func TestEngine_NoStopLoss(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.FeeRate = 0.01
+	eng.TakeProfitPct = 0.50 // TP tinggi
+	eng.PositionSizePct = 0.25
 
-	candles := generateTestCandles(100, "uptrend")
+	// Downtrend - harga turun terus, tidak boleh ada sell kecuali force close
+	candles := generateTestCandles(100, "downtrend")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if len(result.Trades) > 0 && result.Trades[0].Side == "BUY" {
-		expectedFee := 1000000 * 0.01
-		if math.Abs(result.Trades[0].Fee-expectedFee) > 0.01 {
-			t.Errorf("fee BUY salah. Got: %.2f, Want: %.2f", result.Trades[0].Fee, expectedFee)
+	// Hitung regular sells (bukan force close)
+	regularSells := 0
+	for _, trade := range result.Trades {
+		if trade.Side == "SELL" && len(trade.Date) > 0 && trade.Date[len(trade.Date)-1] != ')' {
+			regularSells++
 		}
+	}
+
+	// Dengan downtrend dan TP tinggi, seharusnya tidak ada regular sell
+	if regularSells > 0 {
+		t.Errorf("seharusnya tidak ada regular sell di downtrend, dapat: %d", regularSells)
 	}
 }
 
 func TestEngine_ReturnPercentageCalculation(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
+	eng.PositionSizePct = 0.25
+
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
@@ -168,6 +170,8 @@ func TestEngine_ReturnPercentageCalculation(t *testing.T) {
 
 func TestEngine_WinRateCalculation(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
+	eng.PositionSizePct = 0.25
+
 	candles := generateTestCandles(150, "volatile")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
