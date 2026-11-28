@@ -12,10 +12,10 @@ type BacktestEngine struct {
 	Pair            string
 	DaysBack        int
 	InitialCapital  float64
-	BuyFeeRate      float64 // Fee Taker BUY Indodax: 0.2111%
-	SellFeeRate     float64 // Fee Taker SELL Indodax: 0.4211%
-	TakeProfitPct   float64 // Target profit (rekomendasi min 0.64%)
-	PositionSizePct float64 // Persentase modal per trade
+	BuyFeeRate      float64
+	SellFeeRate     float64
+	TakeProfitPct   float64
+	PositionSizePct float64
 }
 
 func NewBacktestEngine(pair string, daysBack int, initialCapital float64) *BacktestEngine {
@@ -25,8 +25,8 @@ func NewBacktestEngine(pair string, daysBack int, initialCapital float64) *Backt
 		InitialCapital:  initialCapital,
 		BuyFeeRate:      0.002111,
 		SellFeeRate:     0.004211,
-		TakeProfitPct:   0.03,     // Default TP 3%
-		PositionSizePct: 0.25,     // 25% modal per trade
+		TakeProfitPct:   0.03,
+		PositionSizePct: 0.25,
 	}
 }
 
@@ -39,7 +39,7 @@ func (e *BacktestEngine) Run() (*domain.BacktestResult, error) {
 }
 
 func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.BacktestResult, error) {
-	if len(candles) < 51 { // Butuh min 51 agar bisa akses i+1
+	if len(candles) < 51 {
 		return nil, fmt.Errorf("data candle tidak cukup (min 51), didapat: %d", len(candles))
 	}
 
@@ -49,18 +49,15 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 	var trades []domain.Trade
 	tradeID := 1
 
-	// Loop berhenti di len(candles)-1 agar aman mengakses candles[i+1]
 	for i := 50; i < len(candles)-1; i++ {
 		historicalData := candles[:i+1]
 		currentCandle := candles[i]
-		nextCandle := candles[i+1] // Harga Open hari berikutnya untuk eksekusi
+		nextCandle := candles[i+1]
 
 		if assetAmount == 0 {
 			signal := strategy.EvaluateEMATrend(historicalData)
 			if signal == strategy.SignalBuy {
-				// EKSEKUSI BUY: Gunakan Open hari berikutnya
 				execPrice := nextCandle.Open
-				
 				tradeCapital := cash * e.PositionSizePct
 				fee := tradeCapital * e.BuyFeeRate
 				netCapital := tradeCapital - fee
@@ -77,13 +74,9 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 				tradeID++
 			}
 		} else {
-			// Cek Take Profit berdasarkan Close hari ini
 			tpPrice := entryPrice * (1 + e.TakeProfitPct)
-
-			// Jika Close hari ini sudah menembus TP, eksekusi jual di Open hari berikutnya
 			if currentCandle.Close >= tpPrice {
 				execPrice := nextCandle.Open
-				
 				grossCash := assetAmount * execPrice
 				fee := grossCash * e.SellFeeRate
 				netCash := grossCash - fee
@@ -102,17 +95,33 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 	}
 
 	// ==========================================
-	// EVALUASI AKHIR (Tanpa mencatat ke Trade Log)
+	// EVALUASI AKHIR & OPEN POSITION
 	// ==========================================
 	finalCandle := candles[len(candles)-1]
 	finalCapital := cash
-	
-	// Jika masih pegang koin di hari terakhir, hitung nilainya untuk Modal Akhir
+	var openPos *domain.OpenPosition
+
 	if assetAmount > 0 {
-		grossCash := assetAmount * finalCandle.Close
-		fee := grossCash * e.SellFeeRate
-		netCash := grossCash - fee
-		finalCapital = cash + netCash
+		// Hitung valuasi saat ini (tanpa fee, karena belum dijual)
+		currentValueIDR := assetAmount * finalCandle.Close
+		finalCapital = cash + currentValueIDR
+
+		lastBuyDate := ""
+		for i := len(trades) - 1; i >= 0; i-- {
+			if trades[i].Side == domain.SideBuy {
+				lastBuyDate = trades[i].Date
+				break
+			}
+		}
+
+		openPos = &domain.OpenPosition{
+			Side:            "HOLD",
+			Date:            lastBuyDate,
+			EntryPrice:      entryPrice,
+			Amount:          assetAmount,
+			CurrentPrice:    finalCandle.Close,
+			CurrentValueIDR: currentValueIDR,
+		}
 	}
 
 	totalReturnPct := ((finalCapital - e.InitialCapital) / e.InitialCapital) * 100
@@ -136,5 +145,6 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 		Pair: e.Pair, DaysBack: e.DaysBack, InitialCapital: e.InitialCapital,
 		FinalCapital: finalCapital, TotalReturnPct: totalReturnPct,
 		TotalTrades: len(trades), WinRate: winRate, Trades: trades,
+		OpenPosition: openPos,
 	}, nil
 }
