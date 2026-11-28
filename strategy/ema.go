@@ -12,20 +12,23 @@ const (
 	SignalHold Signal = "HOLD"
 )
 
-func EvaluateEMACross(candles []chronoscalc.Candle) Signal {
-	if len(candles) < 21 {
+// EvaluateEMATrend mengevaluasi sinyal berdasarkan tren EMA20 vs EMA50.
+// Membutuhkan minimal 50 candle sesuai requirement chronos-calc.
+// BUY saat trend BULLISH, SELL saat trend BEARISH, HOLD saat NEUTRAL.
+func EvaluateEMATrend(candles []chronoscalc.Candle) Signal {
+	if len(candles) < 50 {
 		return SignalHold
 	}
 
-	result := chronoscalc.ComputeEMACross(candles)
+	result := chronoscalc.ComputeEMATrend(candles)
 	if result.Error != "" {
 		return SignalHold
 	}
 
-	switch result.CrossType {
-	case "BULLISH_CROSS":
+	switch result.Trend {
+	case "BULLISH":
 		return SignalBuy
-	case "BEARISH_CROSS":
+	case "BEARISH":
 		return SignalSell
 	default:
 		return SignalHold
