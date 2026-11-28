@@ -7,5 +7,3 @@ require (
 	github.com/MinatoAka/go-utils v1.1.5
 	github.com/MinatoAka/myhttp v1.1.5
 )
-
-require golang.org/x/net v0.63.0 // indirect
