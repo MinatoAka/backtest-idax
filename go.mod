@@ -1,0 +1,9 @@
+module backtest-idax
+
+go 1.26
+
+require (
+	github.com/MinatoAka/chronos-calc v1.1.2
+	github.com/MinatoAka/go-utils v1.1.5
+	github.com/MinatoAka/myhttp v1.0.0
+)
