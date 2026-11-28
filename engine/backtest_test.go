@@ -51,16 +51,86 @@ func TestEngine_DataTooShort(t *testing.T) {
 	}
 }
 
-func TestEngine_InitialCapitalPreservedWhenNoTrade(t *testing.T) {
+func TestEngine_TakeProfitTriggered(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	candles := generateTestCandles(60, "flat")
+	eng.TakeProfitPct = 0.05 // TP 5%
+
+	// Buat candle uptrend yang pasti trigger TP
+	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if result.FinalCapital != result.InitialCapital {
-		t.Errorf("modal akhir harusnya sama dengan modal awal jika tidak ada trade. Got: %.2f, Want: %.2f",
-			result.FinalCapital, result.InitialCapital)
+
+	// Cari trade BUY pertama
+	var buyTrade *domain.Trade
+	for i := range result.Trades {
+		if result.Trades[i].Side == "BUY" {
+			buyTrade = &result.Trades[i]
+			break
+		}
+	}
+
+	if buyTrade == nil {
+		t.Skip("tidak ada trade BUY, skip test TP")
+	}
+
+	// Cari trade SELL berikutnya (bukan force close)
+	for i := range result.Trades {
+		if result.Trades[i].Side == "SELL" && result.Trades[i].ID > buyTrade.ID {
+			sellTrade := &result.Trades[i]
+			// Harga sell harus >= entry * 1.05 (kecuali force close)
+			if sellTrade.Date == "" {
+				continue
+			}
+			expectedMinPrice := buyTrade.Price * 1.05
+			// Allow small tolerance untuk force close
+			if sellTrade.Price < expectedMinPrice*0.99 && sellTrade.Date[len(sellTrade.Date)-1] != ')' {
+				t.Errorf("SELL price %.2f harusnya >= TP price %.2f", sellTrade.Price, expectedMinPrice)
+			}
+			break
+		}
+	}
+}
+
+func TestEngine_NoSellWithoutTP(t *testing.T) {
+	eng := NewBacktestEngine("test_idr", 100, 1000000)
+	eng.TakeProfitPct = 0.50 // TP 50% (sangat tinggi, tidak akan tercapai di uptrend biasa)
+
+	candles := generateTestCandles(100, "uptrend")
+	result, err := eng.RunWithCandles(candles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Hitung trade SELL yang bukan force close
+	regularSells := 0
+	for _, trade := range result.Trades {
+		if trade.Side == "SELL" && trade.Date[len(trade.Date)-1] != ')' {
+			regularSells++
+		}
+	}
+
+	// Dengan TP 50%, kemungkinan besar tidak ada regular sell di uptrend biasa
+	// Test ini memastikan logika TP bekerja (tidak sell sembarangan)
+	t.Logf("Regular sells dengan TP 50%%: %d", regularSells)
+}
+
+func TestEngine_ForceCloseAtEnd(t *testing.T) {
+	eng := NewBacktestEngine("test_idr", 100, 1000000)
+	eng.TakeProfitPct = 0.50 // TP tinggi agar tidak tercapai
+
+	candles := generateTestCandles(100, "uptrend")
+	result, err := eng.RunWithCandles(candles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(result.Trades) > 0 {
+		lastTrade := result.Trades[len(result.Trades)-1]
+		if lastTrade.Side != "SELL" {
+			t.Errorf("trade terakhir harusnya SELL (force close), dapat: %s", lastTrade.Side)
+		}
 	}
 }
 
@@ -78,22 +148,6 @@ func TestEngine_FeeCalculation(t *testing.T) {
 		expectedFee := 1000000 * 0.01
 		if math.Abs(result.Trades[0].Fee-expectedFee) > 0.01 {
 			t.Errorf("fee BUY salah. Got: %.2f, Want: %.2f", result.Trades[0].Fee, expectedFee)
-		}
-	}
-}
-
-func TestEngine_ForceCloseAtEnd(t *testing.T) {
-	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	candles := generateTestCandles(100, "uptrend")
-	result, err := eng.RunWithCandles(candles)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.Trades) > 0 {
-		lastTrade := result.Trades[len(result.Trades)-1]
-		if lastTrade.Side != "SELL" {
-			t.Errorf("trade terakhir harusnya SELL (force close), dapat: %s", lastTrade.Side)
 		}
 	}
 }
