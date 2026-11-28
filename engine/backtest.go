@@ -20,11 +20,10 @@ func NewBacktestEngine(pair string, daysBack int, initialCapital float64) *Backt
 		Pair:           pair,
 		DaysBack:       daysBack,
 		InitialCapital: initialCapital,
-		FeeRate:        0.01,
+		FeeRate:        0.01, // 1% fee konservatif
 	}
 }
 
-// Run mengambil data dari API lalu memanggil RunWithCandles
 func (e *BacktestEngine) Run() (*domain.BacktestResult, error) {
 	candles, err := api.FetchOHLC(e.Pair, e.DaysBack)
 	if err != nil {
@@ -33,11 +32,9 @@ func (e *BacktestEngine) Run() (*domain.BacktestResult, error) {
 	return e.RunWithCandles(candles)
 }
 
-// RunWithCandles menjalankan backtest dengan data candle yang sudah disediakan.
-// Dipisah agar bisa di-unit-test tanpa koneksi internet.
 func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.BacktestResult, error) {
-	if len(candles) < 21 {
-		return nil, fmt.Errorf("data candle tidak cukup (min 21), didapat: %d", len(candles))
+	if len(candles) < 50 {
+		return nil, fmt.Errorf("data candle tidak cukup (min 50 untuk EMA Trend), didapat: %d", len(candles))
 	}
 
 	cash := e.InitialCapital
@@ -45,11 +42,13 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 	var trades []domain.Trade
 	tradeID := 1
 
-	for i := 21; i < len(candles); i++ {
+	// Mulai dari index 50 karena ComputeEMATrend butuh min 50 candle
+	for i := 50; i < len(candles); i++ {
 		historicalData := candles[:i+1]
 		currentCandle := historicalData[len(historicalData)-1]
-		signal := strategy.EvaluateEMACross(historicalData)
+		signal := strategy.EvaluateEMATrend(historicalData)
 
+		// BUY saat trend BULLISH dan belum punya aset
 		if signal == strategy.SignalBuy && assetAmount == 0 {
 			fee := cash * e.FeeRate
 			netCash := cash - fee
@@ -63,6 +62,7 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 			assetAmount = amount
 			tradeID++
 		} else if signal == strategy.SignalSell && assetAmount > 0 {
+			// SELL saat trend BEARISH dan sedang pegang aset
 			grossCash := assetAmount * currentCandle.Close
 			fee := grossCash * e.FeeRate
 			netCash := grossCash - fee
@@ -77,6 +77,7 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 		}
 	}
 
+	// Force Liquidation di akhir periode jika masih hold aset
 	finalCandle := candles[len(candles)-1]
 	finalCapital := cash
 	if assetAmount > 0 {
