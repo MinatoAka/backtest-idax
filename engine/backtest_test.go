@@ -5,6 +5,7 @@ import (
 	"math"
 	"testing"
 
+	"backtest-idax/domain"
 	chronoscalc "github.com/MinatoAka/chronos-calc"
 )
 
