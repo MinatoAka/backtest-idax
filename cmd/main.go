@@ -13,7 +13,7 @@ func main() {
 	// ==========================================
 	// KONFIGURASI BACKTEST (UBAH DI SINI)
 	// ==========================================
-	pair := "eth_idr"          // Ganti sesuai kebutuhan (btc_idr, eth_idr, xrp_idr, dll)
+	pair := "ethidr"          // Ganti sesuai kebutuhan (btc_idr, eth_idr, xrp_idr, dll)
 	daysBack := 365            // 1 tahun = 365 hari
 	initialCapital := 100000.0 // Modal 100.000 IDR
 	// ==========================================
