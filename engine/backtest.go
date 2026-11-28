@@ -12,9 +12,10 @@ type BacktestEngine struct {
 	Pair            string
 	DaysBack        int
 	InitialCapital  float64
-	FeeRate         float64
-	TakeProfitPct   float64 // 0.05 = 5% TP
-	PositionSizePct float64 // 0.25 = 25% dari modal per trade
+	BuyFeeRate      float64 // Fee Taker BUY Indodax: 0.2111%
+	SellFeeRate     float64 // Fee Taker SELL Indodax: 0.4211%
+	TakeProfitPct   float64 // Target profit (rekomendasi min 0.64%)
+	PositionSizePct float64 // Persentase modal per trade
 }
 
 func NewBacktestEngine(pair string, daysBack int, initialCapital float64) *BacktestEngine {
@@ -22,9 +23,10 @@ func NewBacktestEngine(pair string, daysBack int, initialCapital float64) *Backt
 		Pair:            pair,
 		DaysBack:        daysBack,
 		InitialCapital:  initialCapital,
-		FeeRate:         0.01,
-		TakeProfitPct:   0.05,
-		PositionSizePct: 0.25, // Default 25% dari modal per trade
+		BuyFeeRate:      0.002111, // 0.2111% (Sesuai screenshot Indodax Taker)
+		SellFeeRate:     0.004211, // 0.4211% (Sesuai screenshot Indodax Taker)
+		TakeProfitPct:   0.015,    // Default TP 1.5% (Aman di atas breakeven 0.64%)
+		PositionSizePct: 0.25,     // 25% modal per trade
 	}
 }
 
@@ -54,9 +56,11 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 		if assetAmount == 0 {
 			signal := strategy.EvaluateEMATrend(historicalData)
 			if signal == strategy.SignalBuy {
-				// Hitung modal yang akan dipakai (Position Sizing)
+				// Hitung modal yang dipakai (Position Sizing)
 				tradeCapital := cash * e.PositionSizePct
-				fee := tradeCapital * e.FeeRate
+				
+				// Fee BUY dihitung dari nominal IDR yang dibelanjakan
+				fee := tradeCapital * e.BuyFeeRate
 				netCapital := tradeCapital - fee
 				amount := netCapital / currentCandle.Close
 
@@ -65,18 +69,20 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 					Price: currentCandle.Close, Amount: amount, Fee: fee, TotalValue: netCapital,
 				})
 
-				cash = cash - tradeCapital // Kurangi modal yang dipakai
+				cash = cash - tradeCapital
 				assetAmount = amount
 				entryPrice = currentCandle.Close
 				tradeID++
 			}
 		} else {
-			// Cek Take Profit saja (tidak ada Stop Loss)
+			// Cek Take Profit
 			tpPrice := entryPrice * (1 + e.TakeProfitPct)
 
 			if currentCandle.Close >= tpPrice {
 				grossCash := assetAmount * currentCandle.Close
-				fee := grossCash * e.FeeRate
+				
+				// Fee SELL dihitung dari nominal IDR hasil penjualan
+				fee := grossCash * e.SellFeeRate
 				netCash := grossCash - fee
 
 				trades = append(trades, domain.Trade{
@@ -84,7 +90,7 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 					Price: currentCandle.Close, Amount: assetAmount, Fee: fee, TotalValue: grossCash,
 				})
 
-				cash = cash + netCash // Tambahkan modal kembali
+				cash = cash + netCash
 				assetAmount = 0
 				entryPrice = 0
 				tradeID++
@@ -97,7 +103,7 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 	finalCapital := cash
 	if assetAmount > 0 {
 		grossCash := assetAmount * finalCandle.Close
-		fee := grossCash * e.FeeRate
+		fee := grossCash * e.SellFeeRate
 		netCash := grossCash - fee
 		finalCapital = cash + netCash
 		trades = append(trades, domain.Trade{
