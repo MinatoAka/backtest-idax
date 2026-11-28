@@ -16,17 +16,15 @@ func main() {
 	pair := "ethidr"             // Pair Indodax
 	daysBack := 730              // 2 tahun
 	initialCapital := 100000.0   // Modal 100.000 IDR
-	takeProfitPct := 0.015       // TP 1.5% (Minimal 0.64% agar tidak rugi fee)
+	takeProfitPct := 0.03        // TP 3%
 	positionSizePct := 0.25      // 25% modal per trade
 	// ==========================================
 
-	fmt.Printf("🚀 Memulai Backtest EMA Trend + TP (1D) | Go 1.26\n")
+	fmt.Printf("🚀 Memulai Backtest EMA Trend + TP (Swing Mode) | Go 1.26\n")
 	fmt.Printf("Pair: %s | Periode: %d hari | Modal: %s\n", 
 		pair, daysBack, currency.FormatRupiah(initialCapital))
-	
-	// FIX: Gunakan %% untuk mencetak tanda persen literal
 	fmt.Printf("Fee BUY: 0.2111%% | Fee SELL: 0.4211%% (Indodax Taker)\n")
-	fmt.Printf("TP: %.2f%% | Position Size: %.0f%% per trade\n\n", 
+	fmt.Printf("TP: %.1f%% | Position Size: %.0f%% | Eksekusi: Open Hari Berikutnya\n\n", 
 		takeProfitPct*100, positionSizePct*100)
 
 	eng := engine.NewBacktestEngine(pair, daysBack, initialCapital)
