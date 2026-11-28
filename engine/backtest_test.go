@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 	"testing"
-	
+
 	"backtest-idax/domain"
 	chronoscalc "github.com/MinatoAka/chronos-calc"
 )
@@ -52,9 +52,9 @@ func TestEngine_DataTooShort(t *testing.T) {
 	}
 }
 
-func TestEngine_PositionSizing(t *testing.T) {
+func TestEngine_FeeCalculation(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.PositionSizePct = 0.25 // 25% dari modal
+	// Kita biarkan default fee (BuyFeeRate: 0.002111)
 
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
@@ -62,20 +62,42 @@ func TestEngine_PositionSizing(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if len(result.Trades) > 0 && result.Trades[0].Side == "BUY" {
-		// Fee harus dihitung dari 25% modal, bukan 100%
-		expectedTradeCapital := 1000000 * 0.25
-		expectedFee := expectedTradeCapital * 0.01
+	if len(result.Trades) > 0 && result.Trades[0].Side == domain.SideBuy {
+		// Modal per trade = 25% dari 1.000.000 = 250.000
+		tradeCapital := 1000000 * 0.25
+		// Fee BUY = 250.000 * 0.002111 = 527.75
+		expectedFee := tradeCapital * eng.BuyFeeRate
+		
 		if math.Abs(result.Trades[0].Fee-expectedFee) > 0.01 {
-			t.Errorf("fee BUY salah. Got: %.2f, Want: %.2f", result.Trades[0].Fee, expectedFee)
+			t.Errorf("fee BUY salah. Got: %.4f, Want: %.4f", result.Trades[0].Fee, expectedFee)
+		}
+	}
+}
+
+func TestEngine_PositionSizing(t *testing.T) {
+	eng := NewBacktestEngine("test_idr", 100, 1000000)
+	eng.PositionSizePct = 0.50 // Ubah jadi 50% untuk test
+
+	candles := generateTestCandles(100, "uptrend")
+	result, err := eng.RunWithCandles(candles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(result.Trades) > 0 && result.Trades[0].Side == domain.SideBuy {
+		// Modal per trade = 50% dari 1.000.000 = 500.000
+		tradeCapital := 1000000 * 0.50
+		expectedFee := tradeCapital * eng.BuyFeeRate
+		
+		if math.Abs(result.Trades[0].Fee-expectedFee) > 0.01 {
+			t.Errorf("fee BUY dengan position size 50%% salah. Got: %.4f, Want: %.4f", result.Trades[0].Fee, expectedFee)
 		}
 	}
 }
 
 func TestEngine_TakeProfitTriggered(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.TakeProfitPct = 0.05
-	eng.PositionSizePct = 0.25
+	eng.TakeProfitPct = 0.015 // 1.5%
 
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
@@ -83,10 +105,9 @@ func TestEngine_TakeProfitTriggered(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Cari trade BUY pertama
 	var buyTrade *domain.Trade
 	for i := range result.Trades {
-		if result.Trades[i].Side == "BUY" {
+		if result.Trades[i].Side == domain.SideBuy {
 			buyTrade = &result.Trades[i]
 			break
 		}
@@ -96,12 +117,14 @@ func TestEngine_TakeProfitTriggered(t *testing.T) {
 		t.Skip("tidak ada trade BUY, skip test TP")
 	}
 
-	// Cari trade SELL berikutnya
 	for i := range result.Trades {
-		if result.Trades[i].Side == "SELL" && result.Trades[i].ID > buyTrade.ID {
+		if result.Trades[i].Side == domain.SideSell && result.Trades[i].ID > buyTrade.ID {
 			sellTrade := &result.Trades[i]
-			expectedMinPrice := buyTrade.Price * 1.05
-			if sellTrade.Price < expectedMinPrice*0.99 && sellTrade.Date[len(sellTrade.Date)-1] != ')' {
+			expectedMinPrice := buyTrade.Price * (1 + eng.TakeProfitPct)
+			
+			// Cek apakah harga sell >= harga TP (kecuali force close)
+			isForceClose := len(sellTrade.Date) > 12 && sellTrade.Date[len(sellTrade.Date)-1] == ')'
+			if !isForceClose && sellTrade.Price < expectedMinPrice*0.99 {
 				t.Errorf("SELL price %.2f harusnya >= TP price %.2f", sellTrade.Price, expectedMinPrice)
 			}
 			break
@@ -111,8 +134,7 @@ func TestEngine_TakeProfitTriggered(t *testing.T) {
 
 func TestEngine_ForceCloseAtEnd(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.TakeProfitPct = 0.50 // TP tinggi agar tidak tercapai
-	eng.PositionSizePct = 0.25
+	eng.TakeProfitPct = 0.50 // TP 50% agar tidak tercapai di uptrend biasa
 
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
@@ -122,16 +144,15 @@ func TestEngine_ForceCloseAtEnd(t *testing.T) {
 
 	if len(result.Trades) > 0 {
 		lastTrade := result.Trades[len(result.Trades)-1]
-		if lastTrade.Side != "SELL" {
+		if lastTrade.Side != domain.SideSell {
 			t.Errorf("trade terakhir harusnya SELL (force close), dapat: %s", lastTrade.Side)
 		}
 	}
 }
 
-func TestEngine_NoStopLoss(t *testing.T) {
+func TestEngine_NoSellWithoutTP(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.TakeProfitPct = 0.50 // TP tinggi
-	eng.PositionSizePct = 0.25
+	eng.TakeProfitPct = 0.50 // TP 50%
 
 	// Downtrend - harga turun terus, tidak boleh ada sell kecuali force close
 	candles := generateTestCandles(100, "downtrend")
@@ -140,24 +161,21 @@ func TestEngine_NoStopLoss(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	// Hitung regular sells (bukan force close)
 	regularSells := 0
 	for _, trade := range result.Trades {
-		if trade.Side == "SELL" && len(trade.Date) > 0 && trade.Date[len(trade.Date)-1] != ')' {
+		isForceClose := len(trade.Date) > 12 && trade.Date[len(trade.Date)-1] == ')'
+		if trade.Side == domain.SideSell && !isForceClose {
 			regularSells++
 		}
 	}
 
-	// Dengan downtrend dan TP tinggi, seharusnya tidak ada regular sell
 	if regularSells > 0 {
-		t.Errorf("seharusnya tidak ada regular sell di downtrend, dapat: %d", regularSells)
+		t.Errorf("seharusnya tidak ada regular sell di downtrend dengan TP 50%%, dapat: %d", regularSells)
 	}
 }
 
 func TestEngine_ReturnPercentageCalculation(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.PositionSizePct = 0.25
-
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
@@ -171,8 +189,6 @@ func TestEngine_ReturnPercentageCalculation(t *testing.T) {
 
 func TestEngine_WinRateCalculation(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.PositionSizePct = 0.25
-
 	candles := generateTestCandles(150, "volatile")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
