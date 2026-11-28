@@ -12,17 +12,19 @@ type BacktestEngine struct {
 	Pair            string
 	DaysBack        int
 	InitialCapital  float64
-	FeeRate         float64 // 0.01 = 1%
-	TakeProfitPct   float64 // 0.05 = 5% TP dari harga beli
+	FeeRate         float64
+	TakeProfitPct   float64 // 0.05 = 5% TP
+	PositionSizePct float64 // 0.25 = 25% dari modal per trade
 }
 
 func NewBacktestEngine(pair string, daysBack int, initialCapital float64) *BacktestEngine {
 	return &BacktestEngine{
-		Pair:           pair,
-		DaysBack:       daysBack,
-		InitialCapital: initialCapital,
-		FeeRate:        0.01, // Fee konservatif 1%
-		TakeProfitPct:  0.05, // Default TP 5%
+		Pair:            pair,
+		DaysBack:        daysBack,
+		InitialCapital:  initialCapital,
+		FeeRate:         0.01,
+		TakeProfitPct:   0.05,
+		PositionSizePct: 0.25, // Default 25% dari modal per trade
 	}
 }
 
@@ -36,43 +38,42 @@ func (e *BacktestEngine) Run() (*domain.BacktestResult, error) {
 
 func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.BacktestResult, error) {
 	if len(candles) < 50 {
-		return nil, fmt.Errorf("data candle tidak cukup (min 50 untuk EMA Trend), didapat: %d", len(candles))
+		return nil, fmt.Errorf("data candle tidak cukup (min 50), didapat: %d", len(candles))
 	}
 
 	cash := e.InitialCapital
 	assetAmount := 0.0
-	entryPrice := 0.0 // Harga saat BUY, untuk hitung TP
+	entryPrice := 0.0
 	var trades []domain.Trade
 	tradeID := 1
 
-	// Mulai dari index 50 karena ComputeEMATrend butuh min 50 candle
 	for i := 50; i < len(candles); i++ {
 		historicalData := candles[:i+1]
 		currentCandle := historicalData[len(historicalData)-1]
 
-		// === STATE 1: Belum punya aset -> cari sinyal BUY dari EMA Trend ===
 		if assetAmount == 0 {
 			signal := strategy.EvaluateEMATrend(historicalData)
 			if signal == strategy.SignalBuy {
-				fee := cash * e.FeeRate
-				netCash := cash - fee
-				amount := netCash / currentCandle.Close
+				// Hitung modal yang akan dipakai (Position Sizing)
+				tradeCapital := cash * e.PositionSizePct
+				fee := tradeCapital * e.FeeRate
+				netCapital := tradeCapital - fee
+				amount := netCapital / currentCandle.Close
 
 				trades = append(trades, domain.Trade{
 					ID: tradeID, Side: domain.SideBuy, Date: currentCandle.Date,
-					Price: currentCandle.Close, Amount: amount, Fee: fee, TotalValue: netCash,
+					Price: currentCandle.Close, Amount: amount, Fee: fee, TotalValue: netCapital,
 				})
 
-				cash = 0
+				cash = cash - tradeCapital // Kurangi modal yang dipakai
 				assetAmount = amount
-				entryPrice = currentCandle.Close // Simpan harga entry untuk hitung TP
+				entryPrice = currentCandle.Close
 				tradeID++
 			}
 		} else {
-			// === STATE 2: Sudah punya aset -> cek Take Profit ===
+			// Cek Take Profit saja (tidak ada Stop Loss)
 			tpPrice := entryPrice * (1 + e.TakeProfitPct)
-			
-			// SELL jika harga close >= target TP
+
 			if currentCandle.Close >= tpPrice {
 				grossCash := assetAmount * currentCandle.Close
 				fee := grossCash * e.FeeRate
@@ -83,22 +84,22 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 					Price: currentCandle.Close, Amount: assetAmount, Fee: fee, TotalValue: grossCash,
 				})
 
-				cash = netCash
+				cash = cash + netCash // Tambahkan modal kembali
 				assetAmount = 0
 				entryPrice = 0
 				tradeID++
 			}
-			// Jika belum kena TP, HOLD (tidak ada sinyal SELL dari indikator)
 		}
 	}
 
-	// Force Liquidation di akhir periode jika masih hold aset (belum kena TP)
+	// Force Liquidation di akhir periode jika masih hold aset
 	finalCandle := candles[len(candles)-1]
 	finalCapital := cash
 	if assetAmount > 0 {
 		grossCash := assetAmount * finalCandle.Close
 		fee := grossCash * e.FeeRate
-		finalCapital = grossCash - fee
+		netCash := grossCash - fee
+		finalCapital = cash + netCash
 		trades = append(trades, domain.Trade{
 			ID: tradeID, Side: domain.SideSell, Date: finalCandle.Date + " (Force Close)",
 			Price: finalCandle.Close, Amount: assetAmount, Fee: fee, TotalValue: grossCash,
@@ -110,7 +111,9 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 	for i := 0; i < len(trades)-1; i += 2 {
 		if trades[i].Side == domain.SideBuy && trades[i+1].Side == domain.SideSell {
 			totalClosedTrades++
-			if trades[i+1].TotalValue > trades[i].TotalValue {
+			buyNetValue := trades[i].TotalValue
+			sellNetValue := trades[i+1].TotalValue - trades[i+1].Fee
+			if sellNetValue > buyNetValue {
 				winningTrades++
 			}
 		}
