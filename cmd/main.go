@@ -13,17 +13,18 @@ func main() {
 	// ==========================================
 	// KONFIGURASI BACKTEST (UBAH DI SINI)
 	// ==========================================
-	pair := "ethidr"             // Format: tanpa underscore, lowercase
-	daysBack := 730              // 2 tahun = 730 hari
+	pair := "ethidr"             // Pair Indodax
+	daysBack := 730              // 2 tahun
 	initialCapital := 100000.0   // Modal 100.000 IDR
-	takeProfitPct := 0.05        // Take Profit 5% dari harga beli
-	positionSizePct := 0.25      // 25% dari modal per trade (ubah ke 0.50 untuk 50%, 1.0 untuk 100%)
+	takeProfitPct := 0.015       // TP 1.5% (Minimal 0.64% agar tidak rugi fee)
+	positionSizePct := 0.25      // 25% modal per trade
 	// ==========================================
 
 	fmt.Printf("🚀 Memulai Backtest EMA Trend + TP (1D) | Go 1.26\n")
 	fmt.Printf("Pair: %s | Periode: %d hari | Modal: %s\n", 
 		pair, daysBack, currency.FormatRupiah(initialCapital))
-	fmt.Printf("TP: %.1f%% | Position Size: %.0f%% per trade\n\n", 
+	fmt.Printf("Fee BUY: 0.2111% | Fee SELL: 0.4211% (Indodax Taker)\n")
+	fmt.Printf("TP: %.2f%% | Position Size: %.0f%% per trade\n\n", 
 		takeProfitPct*100, positionSizePct*100)
 
 	eng := engine.NewBacktestEngine(pair, daysBack, initialCapital)
@@ -42,7 +43,7 @@ func main() {
 	fmt.Printf("Total Trade   : %d kali\n", result.TotalTrades)
 	fmt.Printf("Win Rate      : %.2f%%\n", result.WinRate)
 
-	outputFile := fmt.Sprintf("backtest_%s_%dhari_tp%.0f_ps%.0f.json", 
+	outputFile := fmt.Sprintf("backtest_%s_%dhari_tp%.1f_ps%.0f.json", 
 		pair, daysBack, takeProfitPct*100, positionSizePct*100)
 	err = utilsjson.WritePretty(outputFile, result)
 	if err != nil {
