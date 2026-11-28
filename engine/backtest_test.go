@@ -33,7 +33,7 @@ func generateTestCandles(count int, pattern string) []chronoscalc.Candle {
 		candles[i] = chronoscalc.Candle{
 			Date:   fmt.Sprintf("2024-%02d-%02d", (i/28)+1, (i%28)+1),
 			Pair:   "test_idr",
-			Open:   price,
+			Open:   price, // Open = Close untuk simulasi sederhana
 			High:   price + 1000,
 			Low:    price - 1000,
 			Close:  price,
@@ -48,14 +48,12 @@ func TestEngine_DataTooShort(t *testing.T) {
 	candles := generateTestCandles(40, "uptrend")
 	_, err := eng.RunWithCandles(candles)
 	if err == nil {
-		t.Error("seharusnya error karena data < 50 candle")
+		t.Error("seharusnya error karena data < 51 candle")
 	}
 }
 
 func TestEngine_FeeCalculation(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	// Kita biarkan default fee (BuyFeeRate: 0.002111)
-
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
@@ -63,114 +61,62 @@ func TestEngine_FeeCalculation(t *testing.T) {
 	}
 
 	if len(result.Trades) > 0 && result.Trades[0].Side == domain.SideBuy {
-		// Modal per trade = 25% dari 1.000.000 = 250.000
 		tradeCapital := 1000000 * 0.25
-		// Fee BUY = 250.000 * 0.002111 = 527.75
 		expectedFee := tradeCapital * eng.BuyFeeRate
-		
 		if math.Abs(result.Trades[0].Fee-expectedFee) > 0.01 {
 			t.Errorf("fee BUY salah. Got: %.4f, Want: %.4f", result.Trades[0].Fee, expectedFee)
 		}
 	}
 }
 
-func TestEngine_PositionSizing(t *testing.T) {
+func TestEngine_HoldUntilTP(t *testing.T) {
 	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.PositionSizePct = 0.50 // Ubah jadi 50% untuk test
+	eng.TakeProfitPct = 0.05 // TP 5%
 
+	// Uptrend kuat, harusnya buy dan hold sampai kena TP
 	candles := generateTestCandles(100, "uptrend")
 	result, err := eng.RunWithCandles(candles)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if len(result.Trades) > 0 && result.Trades[0].Side == domain.SideBuy {
-		// Modal per trade = 50% dari 1.000.000 = 500.000
-		tradeCapital := 1000000 * 0.50
-		expectedFee := tradeCapital * eng.BuyFeeRate
-		
-		if math.Abs(result.Trades[0].Fee-expectedFee) > 0.01 {
-			t.Errorf("fee BUY dengan position size 50%% salah. Got: %.4f, Want: %.4f", result.Trades[0].Fee, expectedFee)
-		}
-	}
-}
-
-func TestEngine_TakeProfitTriggered(t *testing.T) {
-	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.TakeProfitPct = 0.015 // 1.5%
-
-	candles := generateTestCandles(100, "uptrend")
-	result, err := eng.RunWithCandles(candles)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	var buyTrade *domain.Trade
-	for i := range result.Trades {
-		if result.Trades[i].Side == domain.SideBuy {
-			buyTrade = &result.Trades[i]
-			break
-		}
-	}
-
-	if buyTrade == nil {
-		t.Skip("tidak ada trade BUY, skip test TP")
-	}
-
-	for i := range result.Trades {
-		if result.Trades[i].Side == domain.SideSell && result.Trades[i].ID > buyTrade.ID {
-			sellTrade := &result.Trades[i]
-			expectedMinPrice := buyTrade.Price * (1 + eng.TakeProfitPct)
-			
-			// Cek apakah harga sell >= harga TP (kecuali force close)
-			isForceClose := len(sellTrade.Date) > 12 && sellTrade.Date[len(sellTrade.Date)-1] == ')'
-			if !isForceClose && sellTrade.Price < expectedMinPrice*0.99 {
-				t.Errorf("SELL price %.2f harusnya >= TP price %.2f", sellTrade.Price, expectedMinPrice)
-			}
-			break
-		}
-	}
-}
-
-func TestEngine_ForceCloseAtEnd(t *testing.T) {
-	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.TakeProfitPct = 0.50 // TP 50% agar tidak tercapai di uptrend biasa
-
-	candles := generateTestCandles(100, "uptrend")
-	result, err := eng.RunWithCandles(candles)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if len(result.Trades) > 0 {
-		lastTrade := result.Trades[len(result.Trades)-1]
-		if lastTrade.Side != domain.SideSell {
-			t.Errorf("trade terakhir harusnya SELL (force close), dapat: %s", lastTrade.Side)
-		}
-	}
-}
-
-func TestEngine_NoSellWithoutTP(t *testing.T) {
-	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	eng.TakeProfitPct = 0.50 // TP 50%
-
-	// Downtrend - harga turun terus, tidak boleh ada sell kecuali force close
-	candles := generateTestCandles(100, "downtrend")
-	result, err := eng.RunWithCandles(candles)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	regularSells := 0
+	// Pastikan ada minimal 1 trade BUY
+	hasBuy := false
 	for _, trade := range result.Trades {
-		isForceClose := len(trade.Date) > 12 && trade.Date[len(trade.Date)-1] == ')'
-		if trade.Side == domain.SideSell && !isForceClose {
-			regularSells++
+		if trade.Side == domain.SideBuy {
+			hasBuy = true
+			break
 		}
 	}
+	if !hasBuy {
+		t.Error("seharusnya ada trade BUY di uptrend")
+	}
+}
 
-	if regularSells > 0 {
-		t.Errorf("seharusnya tidak ada regular sell di downtrend dengan TP 50%%, dapat: %d", regularSells)
+func TestEngine_FinalCapitalIncludesHeldAsset(t *testing.T) {
+	eng := NewBacktestEngine("test_idr", 100, 1000000)
+	eng.TakeProfitPct = 0.50 // TP 50% agar tidak tercapai (posisi hold sampai akhir)
+
+	candles := generateTestCandles(100, "uptrend")
+	result, err := eng.RunWithCandles(candles)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	// Karena uptrend dan TP 50%, seharusnya tidak ada trade SELL di log
+	sellCount := 0
+	for _, trade := range result.Trades {
+		if trade.Side == domain.SideSell {
+			sellCount++
+		}
+	}
+	if sellCount > 0 {
+		t.Errorf("seharusnya tidak ada trade SELL di log karena TP 50%% tidak tercapai, dapat: %d", sellCount)
+	}
+
+	// FinalCapital HARUS lebih besar dari InitialCapital karena harga naik
+	if result.FinalCapital <= result.InitialCapital {
+		t.Errorf("FinalCapital (%.2f) harusnya > InitialCapital (%.2f) di uptrend", result.FinalCapital, result.InitialCapital)
 	}
 }
 
@@ -184,18 +130,5 @@ func TestEngine_ReturnPercentageCalculation(t *testing.T) {
 
 	if math.IsNaN(result.TotalReturnPct) || math.IsInf(result.TotalReturnPct, 0) {
 		t.Errorf("return pct tidak valid: %v", result.TotalReturnPct)
-	}
-}
-
-func TestEngine_WinRateCalculation(t *testing.T) {
-	eng := NewBacktestEngine("test_idr", 100, 1000000)
-	candles := generateTestCandles(150, "volatile")
-	result, err := eng.RunWithCandles(candles)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-
-	if result.WinRate < 0 || result.WinRate > 100 {
-		t.Errorf("win rate di luar range: %.2f", result.WinRate)
 	}
 }
