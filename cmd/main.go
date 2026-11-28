@@ -23,7 +23,9 @@ func main() {
 	fmt.Printf("🚀 Memulai Backtest EMA Trend + TP (1D) | Go 1.26\n")
 	fmt.Printf("Pair: %s | Periode: %d hari | Modal: %s\n", 
 		pair, daysBack, currency.FormatRupiah(initialCapital))
-	fmt.Printf("Fee BUY: 0.2111% | Fee SELL: 0.4211% (Indodax Taker)\n")
+	
+	// FIX: Gunakan %% untuk mencetak tanda persen literal
+	fmt.Printf("Fee BUY: 0.2111%% | Fee SELL: 0.4211%% (Indodax Taker)\n")
 	fmt.Printf("TP: %.2f%% | Position Size: %.0f%% per trade\n\n", 
 		takeProfitPct*100, positionSizePct*100)
 
