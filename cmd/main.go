@@ -40,7 +40,12 @@ func main() {
 	fmt.Printf("Modal Awal    : %s\n", currency.FormatRupiah(result.InitialCapital))
 	fmt.Printf("Modal Akhir   : %s\n", currency.FormatRupiah(result.FinalCapital))
 	fmt.Printf("Total Return  : %.2f%%\n", result.TotalReturnPct)
-	fmt.Printf("Total Trade   : %d kali (tertutup)\n", result.TotalTrades - (func() int { if result.OpenPosition != nil { return 1 }; return 0 }()))
+	
+	openTradeCount := 0
+	if result.OpenPosition != nil {
+		openTradeCount = 1
+	}
+	fmt.Printf("Total Trade   : %d kali (tertutup)\n", result.TotalTrades - openTradeCount)
 	fmt.Printf("Win Rate      : %.2f%%\n", result.WinRate)
 
 	// Tampilkan info Open Position dengan narasi yang benar (Spot Trading)
@@ -51,7 +56,9 @@ func main() {
 		fmt.Printf("Harga Beli      : %s\n", currency.FormatRupiah(result.OpenPosition.EntryPrice))
 		fmt.Printf("Harga Saat Ini  : %s\n", currency.FormatRupiah(result.OpenPosition.CurrentPrice))
 		fmt.Printf("Valuasi Saat Ini: %s\n", currency.FormatRupiah(result.OpenPosition.CurrentValueIDR))
-		fmt.Printf("Status          : Masih di-HOLD (Menunggu TP %.1f%%)\n", result.TakeProfitPct*100)
+		
+		// FIX: Gunakan variabel lokal takeProfitPct, bukan result.TakeProfitPct
+		fmt.Printf("Status          : Masih di-HOLD (Menunggu TP %.1f%%)\n", takeProfitPct*100)
 	}
 
 	outputFile := fmt.Sprintf("backtest_%s_%dhari_tp%.1f_ps%.0f.json", 
