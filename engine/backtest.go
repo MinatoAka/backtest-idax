@@ -9,10 +9,11 @@ import (
 )
 
 type BacktestEngine struct {
-	Pair           string
-	DaysBack       int
-	InitialCapital float64
-	FeeRate        float64
+	Pair            string
+	DaysBack        int
+	InitialCapital  float64
+	FeeRate         float64 // 0.01 = 1%
+	TakeProfitPct   float64 // 0.05 = 5% TP dari harga beli
 }
 
 func NewBacktestEngine(pair string, daysBack int, initialCapital float64) *BacktestEngine {
@@ -20,7 +21,8 @@ func NewBacktestEngine(pair string, daysBack int, initialCapital float64) *Backt
 		Pair:           pair,
 		DaysBack:       daysBack,
 		InitialCapital: initialCapital,
-		FeeRate:        0.01, // 1% fee konservatif
+		FeeRate:        0.01, // Fee konservatif 1%
+		TakeProfitPct:  0.05, // Default TP 5%
 	}
 }
 
@@ -39,6 +41,7 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 
 	cash := e.InitialCapital
 	assetAmount := 0.0
+	entryPrice := 0.0 // Harga saat BUY, untuk hitung TP
 	var trades []domain.Trade
 	tradeID := 1
 
@@ -46,38 +49,50 @@ func (e *BacktestEngine) RunWithCandles(candles []chronoscalc.Candle) (*domain.B
 	for i := 50; i < len(candles); i++ {
 		historicalData := candles[:i+1]
 		currentCandle := historicalData[len(historicalData)-1]
-		signal := strategy.EvaluateEMATrend(historicalData)
 
-		// BUY saat trend BULLISH dan belum punya aset
-		if signal == strategy.SignalBuy && assetAmount == 0 {
-			fee := cash * e.FeeRate
-			netCash := cash - fee
-			amount := netCash / currentCandle.Close
+		// === STATE 1: Belum punya aset -> cari sinyal BUY dari EMA Trend ===
+		if assetAmount == 0 {
+			signal := strategy.EvaluateEMATrend(historicalData)
+			if signal == strategy.SignalBuy {
+				fee := cash * e.FeeRate
+				netCash := cash - fee
+				amount := netCash / currentCandle.Close
 
-			trades = append(trades, domain.Trade{
-				ID: tradeID, Side: domain.SideBuy, Date: currentCandle.Date,
-				Price: currentCandle.Close, Amount: amount, Fee: fee, TotalValue: netCash,
-			})
-			cash = 0
-			assetAmount = amount
-			tradeID++
-		} else if signal == strategy.SignalSell && assetAmount > 0 {
-			// SELL saat trend BEARISH dan sedang pegang aset
-			grossCash := assetAmount * currentCandle.Close
-			fee := grossCash * e.FeeRate
-			netCash := grossCash - fee
+				trades = append(trades, domain.Trade{
+					ID: tradeID, Side: domain.SideBuy, Date: currentCandle.Date,
+					Price: currentCandle.Close, Amount: amount, Fee: fee, TotalValue: netCash,
+				})
 
-			trades = append(trades, domain.Trade{
-				ID: tradeID, Side: domain.SideSell, Date: currentCandle.Date,
-				Price: currentCandle.Close, Amount: assetAmount, Fee: fee, TotalValue: grossCash,
-			})
-			cash = netCash
-			assetAmount = 0
-			tradeID++
+				cash = 0
+				assetAmount = amount
+				entryPrice = currentCandle.Close // Simpan harga entry untuk hitung TP
+				tradeID++
+			}
+		} else {
+			// === STATE 2: Sudah punya aset -> cek Take Profit ===
+			tpPrice := entryPrice * (1 + e.TakeProfitPct)
+			
+			// SELL jika harga close >= target TP
+			if currentCandle.Close >= tpPrice {
+				grossCash := assetAmount * currentCandle.Close
+				fee := grossCash * e.FeeRate
+				netCash := grossCash - fee
+
+				trades = append(trades, domain.Trade{
+					ID: tradeID, Side: domain.SideSell, Date: currentCandle.Date,
+					Price: currentCandle.Close, Amount: assetAmount, Fee: fee, TotalValue: grossCash,
+				})
+
+				cash = netCash
+				assetAmount = 0
+				entryPrice = 0
+				tradeID++
+			}
+			// Jika belum kena TP, HOLD (tidak ada sinyal SELL dari indikator)
 		}
 	}
 
-	// Force Liquidation di akhir periode jika masih hold aset
+	// Force Liquidation di akhir periode jika masih hold aset (belum kena TP)
 	finalCandle := candles[len(candles)-1]
 	finalCapital := cash
 	if assetAmount > 0 {
