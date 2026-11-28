@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"strings"
 
 	"backtest-idax/engine"
 	"github.com/MinatoAka/go-utils/currency"
@@ -10,15 +11,14 @@ import (
 )
 
 func main() {
-	// ==========================================
-	// KONFIGURASI BACKTEST (UBAH DI SINI)
-	// ==========================================
-	pair := "ethidr"             // Pair Indodax
-	daysBack := 730              // 2 tahun
-	initialCapital := 100000.0   // Modal 100.000 IDR
-	takeProfitPct := 0.03        // TP 3%
-	positionSizePct := 0.25      // 25% modal per trade
-	// ==========================================
+	pair := "ethidr"
+	daysBack := 730
+	initialCapital := 100000.0
+	takeProfitPct := 0.03
+	positionSizePct := 0.25
+
+	// Ekstrak nama aset untuk tampilan (ethidr -> ETH)
+	assetName := strings.ToUpper(strings.Replace(pair, "idr", "", 1))
 
 	fmt.Printf("🚀 Memulai Backtest EMA Trend + TP (Swing Mode) | Go 1.26\n")
 	fmt.Printf("Pair: %s | Periode: %d hari | Modal: %s\n", 
@@ -40,8 +40,19 @@ func main() {
 	fmt.Printf("Modal Awal    : %s\n", currency.FormatRupiah(result.InitialCapital))
 	fmt.Printf("Modal Akhir   : %s\n", currency.FormatRupiah(result.FinalCapital))
 	fmt.Printf("Total Return  : %.2f%%\n", result.TotalReturnPct)
-	fmt.Printf("Total Trade   : %d kali\n", result.TotalTrades)
+	fmt.Printf("Total Trade   : %d kali (tertutup)\n", result.TotalTrades - (func() int { if result.OpenPosition != nil { return 1 }; return 0 }()))
 	fmt.Printf("Win Rate      : %.2f%%\n", result.WinRate)
+
+	// Tampilkan info Open Position dengan narasi yang benar (Spot Trading)
+	if result.OpenPosition != nil {
+		fmt.Println("\n📦 POSISI TERBUKA (OPEN POSITION)")
+		fmt.Printf("Tanggal Beli    : %s\n", result.OpenPosition.Date)
+		fmt.Printf("Jumlah Aset     : %.8f %s (Aset utuh, tidak berkurang)\n", result.OpenPosition.Amount, assetName)
+		fmt.Printf("Harga Beli      : %s\n", currency.FormatRupiah(result.OpenPosition.EntryPrice))
+		fmt.Printf("Harga Saat Ini  : %s\n", currency.FormatRupiah(result.OpenPosition.CurrentPrice))
+		fmt.Printf("Valuasi Saat Ini: %s\n", currency.FormatRupiah(result.OpenPosition.CurrentValueIDR))
+		fmt.Printf("Status          : Masih di-HOLD (Menunggu TP %.1f%%)\n", result.TakeProfitPct*100)
+	}
 
 	outputFile := fmt.Sprintf("backtest_%s_%dhari_tp%.1f_ps%.0f.json", 
 		pair, daysBack, takeProfitPct*100, positionSizePct*100)
