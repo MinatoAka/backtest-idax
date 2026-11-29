@@ -89,7 +89,7 @@ func main() {
 	err = utilsjson.WritePretty(outputFile, result)
 	if err != nil {
 		log.Fatalf("❌ Gagal menyimpan hasil ke JSON: %v", err)
+	} else {
+	    fmt.Printf("\n✅ Detail trade berhasil disimpan ke: %s\n", outputFile)
 	}
-
-	fmt.Printf("\n✅ Detail trade berhasil disimpan ke: %s\n", outputFile)
 }
