@@ -1,6 +1,10 @@
 github.com/MinatoAka/chronos-calc v1.1.2 h1:uqM2BqEVeMNiNgH+d4jrIWLPes3zYPUB0YdfmuXY7QE=
 github.com/MinatoAka/chronos-calc v1.1.2/go.mod h1:P6DOiugcztWAaIBWJ37rTysapffhuqaathbbapcyAAk=
+github.com/MinatoAka/chronos-calc v1.1.4 h1:u0vcU76rv+LpC0mrn3nkM8VJx5r8r+aQFCxBpmoEbrE=
+github.com/MinatoAka/chronos-calc v1.1.4/go.mod h1:P6DOiugcztWAaIBWJ37rTysapffhuqaathbbapcyAAk=
 github.com/MinatoAka/go-utils v1.1.5 h1:ibcXECpXAjr3d7ubxSss+RMIpot+Z3qvn8dJsCMslRw=
 github.com/MinatoAka/go-utils v1.1.5/go.mod h1:2sQ6oCvjZNZCUDwHwPFXxmAaDfZAvP12Bur0FIIJRXQ=
-github.com/MinatoAka/myhttp v1.1.5 h1:JY4B4RyN4yvTZDZxmGI1OZTS06J3pbp/5mtUrZE/Vt0=
-github.com/MinatoAka/myhttp v1.1.5/go.mod h1:aTA4/jv1bL55OUs1L2OTkvDeZb1gNlNRvTw4Vzhbr7M=
+github.com/MinatoAka/myhttp v1.1.8 h1:ecgvLmCBadFbg7JW3kiAdppfOOMN8MQCKcC0ZTPXkY4=
+github.com/MinatoAka/myhttp v1.1.8/go.mod h1:aTA4/jv1bL55OUs1L2OTkvDeZb1gNlNRvTw4Vzhbr7M=
+golang.org/x/net v0.63.0 h1:HCoTmNh9EpD1PpK8gBNFY4gcTY4N+KQEO8ylfIKqFJ0=
+golang.org/x/net v0.63.0/go.mod h1:15JLg3IX1bLjHK264EZQEbIpTiR/KVLuo9CTRWd0pig=

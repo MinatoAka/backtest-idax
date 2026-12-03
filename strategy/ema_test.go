@@ -72,8 +72,8 @@ func TestEvaluateEMATrend_BearishTrend(t *testing.T) {
 func TestEvaluateEMATrend_FlatTrend(t *testing.T) {
 	candles := generateSyntheticCandles("btc_idr", 100, "flat")
 	signal := EvaluateEMATrend(candles)
-	// Harga datar: EMA20 ≈ EMA50 -> NEUTRAL/HOLD
+	// Harga datar: EMA20 == EMA50 -> NEUTRAL/HOLD.
 	if signal != SignalHold {
-		t.Logf("flat trend dapat sinyal: %v (bisa HOLD atau BUY/SELL tergantung presisi)", signal)
+		t.Errorf("flat trend harusnya HOLD, dapat: %v", signal)
 	}
 }

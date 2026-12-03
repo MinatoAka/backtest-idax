@@ -1,0 +1,8 @@
+# Binary hasil build
+/backtest
+/backtest-idax
+*.test
+
+# Hasil backtest/scan yang di-generate
+backtest_*.json
+scan_*.csv
