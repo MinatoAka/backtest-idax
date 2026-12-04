@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"backtest-idax/utils"
-	chronoscalc "github.com/MinatoAka/chronos-calc"
+	chronoscalc "github.com/MinatoAka/chronos-calc/v2"
 	"github.com/MinatoAka/myhttp"
 )
 
@@ -272,8 +272,11 @@ func CheckEMABullish(candles []chronoscalc.Candle) bool {
 	if len(candles) < 50 {
 		return false
 	}
-	result := chronoscalc.ComputeEMATrend(candles)
-	return result.Error == "" && result.Trend == "BULLISH"
+	result, err := chronoscalc.EMATrend(candles)
+	if err != nil {
+		return false
+	}
+	return result.Trend == chronoscalc.TrendBullish
 }
 
 // toFloat64 mengonversi berbagai tipe data JSON ke float64.

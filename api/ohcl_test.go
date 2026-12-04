@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	chronoscalc "github.com/MinatoAka/chronos-calc"
+	chronoscalc "github.com/MinatoAka/chronos-calc/v2"
 )
 
 func unixAt(y int, m time.Month, d int) int64 {

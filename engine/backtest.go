@@ -11,7 +11,7 @@ import (
 	"backtest-idax/domain"
 	"backtest-idax/strategy"
 	"backtest-idax/utils"
-	chronoscalc "github.com/MinatoAka/chronos-calc"
+	chronoscalc "github.com/MinatoAka/chronos-calc/v2"
 )
 
 // BacktestEngine menyimpan konfigurasi simulasi.

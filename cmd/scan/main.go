@@ -15,7 +15,7 @@ import (
 	"backtest-idax/api"
 	"backtest-idax/domain"
 	"backtest-idax/engine"
-	chronoscalc "github.com/MinatoAka/chronos-calc"
+	chronoscalc "github.com/MinatoAka/chronos-calc/v2"
 )
 
 type scanConfig struct {

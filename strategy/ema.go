@@ -3,7 +3,7 @@ package strategy
 import (
 	"math"
 
-	chronoscalc "github.com/MinatoAka/chronos-calc"
+	chronoscalc "github.com/MinatoAka/chronos-calc/v2"
 )
 
 type Signal string
@@ -27,23 +27,23 @@ func EvaluateEMATrend(candles []chronoscalc.Candle) Signal {
 		return SignalHold
 	}
 
-	result := chronoscalc.ComputeEMATrend(candles)
-	if result.Error != "" {
+	result, err := chronoscalc.EMATrend(candles)
+	if err != nil {
 		return SignalHold
 	}
 
-	if result.EMA20 != nil && result.EMA50 != nil {
-		diff := math.Abs(*result.EMA20 - *result.EMA50)
-		scale := math.Max(math.Abs(*result.EMA20), math.Abs(*result.EMA50))
+	if result.ShortEMA != nil && result.LongEMA != nil {
+		diff := math.Abs(*result.ShortEMA - *result.LongEMA)
+		scale := math.Max(math.Abs(*result.ShortEMA), math.Abs(*result.LongEMA))
 		if scale > 0 && diff/scale < emaEqualEpsilon {
 			return SignalHold
 		}
 	}
 
 	switch result.Trend {
-	case "BULLISH":
+	case chronoscalc.TrendBullish:
 		return SignalBuy
-	case "BEARISH":
+	case chronoscalc.TrendBearish:
 		return SignalSell
 	default:
 		return SignalHold

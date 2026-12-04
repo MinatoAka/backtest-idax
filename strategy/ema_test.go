@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	chronoscalc "github.com/MinatoAka/chronos-calc"
+	chronoscalc "github.com/MinatoAka/chronos-calc/v2"
 )
 
 // generateSyntheticCandles membuat data candle sintetis.
@@ -19,7 +19,9 @@ func generateSyntheticCandles(pair string, count int, trend string) []chronoscal
 		case "bullish":
 			price = basePrice + float64(i)*20
 		case "bearish":
-			price = basePrice - float64(i)*20
+			// Turun 8 poin per candle supaya harga tetap positif; candle
+			// dengan harga negatif memang ditolak library v2.
+			price = basePrice - float64(i)*8
 		case "mixed":
 			if i < count/2 {
 				price = basePrice + float64(i)*20 // naik dulu

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"backtest-idax/domain"
-	chronoscalc "github.com/MinatoAka/chronos-calc"
+	chronoscalc "github.com/MinatoAka/chronos-calc/v2"
 )
 
 func makeCandle(date string, price float64) chronoscalc.Candle {
